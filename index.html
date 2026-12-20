@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Access Signal</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:clamp(1rem,5vw,3rem);background:#1d2840;color:#f7f4e9;font:1rem/1.5 system-ui}main{max-width:45rem;margin:auto}h1{font-size:clamp(2.1rem,10vw,4rem);line-height:1;margin:.35rem 0}h2{margin:.25rem 0}p{max-width:64ch}.eyebrow{color:#b3f5d7;font-weight:800;letter-spacing:.15em;font-size:.78rem}.panel{padding:1rem;margin:1rem 0;background:#293752;border:1px solid #7587a8;border-radius:.7rem}.tools{display:flex;flex-wrap:wrap;gap:.5rem}button{min-height:44px;color:#152532;background:#b3f5d7;font:700 1rem system-ui;border:1px solid #b3f5d7;border-radius:.4rem;padding:.45rem .7rem;cursor:pointer}button[type=button]{color:#f7f4e9;background:#293752;border-color:#a2b4d3}textarea{display:block;width:100%;min-height:7rem;margin:.35rem 0 .7rem;background:#fffdf3;color:#18243c;padding:.6rem;font:inherit;border:2px solid transparent;border-radius:.35rem}button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #ffdd93;outline-offset:3px}label{font-weight:700}mark{background:#ffe08e;color:#1b2436}#excerpt{white-space:pre-wrap;overflow-wrap:anywhere}summary{font-weight:700;cursor:pointer}.muted{color:#e0e7f5}blockquote{margin:.5rem 0;padding:.25rem .6rem;border-left:3px solid #b3f5d7}
+</style></head>
+<body><main><div class="eyebrow">NOTICE REVIEW · TRAINING PROTOTYPE</div><h1>Access Signal</h1>
+<p>Help a volunteer spot missing accommodation instructions before posting an event notice. Check the notice, then use the quoted wording to choose a human follow-up.</p>
+<form id="notice-form" class="panel"><label for="notice">Fictional event notice</label><p id="hint" class="muted">Use fictional examples only. Don’t enter names, disability details, or real contact information.</p>
+<textarea id="notice" maxlength="1000" aria-describedby="hint" required></textarea><div class="tools"><button>Review notice</button><button type="button" data-example="0">Example: no contact yet</button><button type="button" data-example="1">Example: instructions listed</button><button type="button" data-example="2">Example: mixed wording</button></div></form>
+<section class="panel" aria-labelledby="review"><h2 id="review">Review result</h2><p id="status" role="status" aria-atomic="true">Choose an example or enter a fictional notice.</p><div id="detail" hidden><p id="next"></p><h3>Wording used by the model</h3><div id="evidence"></div><blockquote id="excerpt"></blockquote></div></section>
+<details class="panel"><summary>Model, baseline and limits</summary><p>A local trained statistical classifier learns feature frequencies from 18 synthetic examples, represented as labeled cue patterns. Highlights quote the exact wording it used, including any concrete route. A separate guard requires a concrete route in the same instruction as an accommodation request before marking instructions present. Conflicting cues, qualified information, and uncertain scores are sent for review.</p><p>The simple baseline uses only fixed missing or withdrawn instruction cues and otherwise sends the notice for review. Neither has been scored on an independent set in this prototype. No languages or real notices have been validated.</p><p>This does not verify accessibility, availability, policy compliance, or whether a contact works. Even when instructions appear listed, check them with the organizer. No account is needed. The app makes no network requests and does not save notices to persistent storage. OpenAI ChatGPT helped create the prototype; the browser runs only the local statistical model.</p></details></main>
+<script>
+
+const TRAIN=[
+ ['listed',['access','ask','route']],['listed',['access','channel','route']],['listed',['access','help','route']],['listed',['ask','channel','route']],['listed',['access','ask','channel','route']],['listed',['access','route']],
+ ['missing',['access','missing']],['missing',['access','withdrawn']],['missing',['access','missing','deferred']],['missing',['ask','missing','withdrawn']],['missing',['access','channel','withdrawn']],['missing',['access','deferred','withdrawn']],
+ ['review',['access']],['review',['access','help']],['review',['access','deferred','uncertain']],['review',['help','channel']],['review',['access','ask','uncertain']],['review',['access','ask','channel','uncertain']]
+];
+const DEMOS=[
+ "Robotics Open House: accommodation instructions are not yet available. The process will be announced later.",
+ "Makers Fair: To request accommodations, email access@example.invalid by Tuesday.",
+ "Spring Concert: To request accommodations, email access@example.invalid. The deadline is not yet confirmed."
+];
+const CUE={
+ access:/\b(?:reasonable |event )?accommodations?\b|\b(?:access(?:ibility)?|disability) (?:needs?|requests?|arrangements?|support|assistance|services?|contact|form|information|instructions?)\b|\b(?:accessible seating requests?|wheelchair access requests?|access adjustments?|interpreting requests?)\b/ig,
+ ask:/\b(?:requests?|ask(?:ing)?(?: for)?|apply|submit|send|arrange|reach out|speak (?:to|with)|see|visit|contact|fill (?:in|out)|complete|use|email|e-mail|call|phone)\b/ig,
+ channel:/\b(?:e-?mail|phone|call|form|desk|office|coordinator|organizer|contact|information point)\b/ig,
+ help:/\b(?:support|assistance|help|accessible|captioned|wheelchair|accessibility)\b/ig,
+ missing:/\b(?:no (?:way to request|request (?:route|process)|contact(?: details?)?|instructions?|process|procedure|form|arrangements? (?:are|have been) (?:published|provided))|not (?:yet )?(?:published|provided|posted|available|listed)|nothing (?:has been )?(?:published|provided)|without (?:instructions|a contact|a request route)|details (?:have|are) not|not yet available)\b/ig,
+ deferred:/\b(?:coming later|to be (?:announced|posted|confirmed)|will (?:be )?(?:posted|announce(?:d)?|share(?:d)?) later|will follow|forthcoming|pending|tba|check back)\b/ig,
+ withdrawn:/\b(?:withdr[ae]w[n]?|cancel(?:led|ed)|no longer|not (?:accepting|monitored|taking|in use)|closed|inactive|out of service|defunct|do not use|don.t use|cannot be used|will not (?:work|be available|accept)|does not accept)\b/ig,
+ uncertain:/\b(?:unconfirmed|unclear|not (?:yet )?confirmed|tentative(?:ly)?|provisional|if (?:approved|available|confirmed)|(?:may|might) (?:change|be unavailable|be able)|awaiting confirmation|conflicting instructions|details differ)\b/ig,
+ unrelated:/\b(?:only for (?:ticket(?:s|ing)?|parking|vendors?|sponsors?)|for (?:ticket(?:s|ing)?|parking|vendors?|sponsors?) only|not for (?:access|accommodations?))\b/ig,
+ reference:/\b(?:this (?:address|route|link|form|phone number|desk|contact|contact point|request page)|these instructions|the (?:address|link|form|phone number|desk) above|the deadline)\b/ig
+};
+const ROUTE=[
+ /\b[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/ig,
+ /\b(?:https?:\/\/|www\.)[A-Z0-9.-]+\.[A-Z]{2,}(?:\/[^\s<>()]*)?/ig,
+ /(?<!\w)(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4}(?!\d)/g,
+ /\b(?:(?:check[\s-]?in|information|registration|accessibility|welcome|guest services|help|front|main reception)\s+(?:desk|point|office|counter)|(?:named )?accessibility (?:coordinator|liaison|officer)\s+(?:in|at)\s+(?:the\s+)?[A-Z0-9 -]{2,40}|(?:west|east|north|south|main) (?:lobby|entrance|reception))\b/ig,
+ /\b(?:(?:the|our|event(?:'s)?)\s+)?(?:event )?(?:accessibility requests?|accommodation requests?|accommodations?|disability access)\s+(?:request )?(?:form|portal|page)\b/ig
+];
+const CLASSES=['listed','missing','review'], count={}, size={};
+for(const c of CLASSES){count[c]={};size[c]=0;}
+for(const [c,features] of TRAIN){size[c]++;for(const f of features)count[c][f]=(count[c][f]||0)+1;}
+function extract(s,re,k){
+ return Array.from(s.matchAll(re),m=>{const q=m[0].replace(/[.,!?]+$/,'');return {k,start:m.index,end:m.index+q.length,quote:q};});
+}
+function classify(raw){
+ const clauses=Array.from(raw.matchAll(/[^;\n]+/g)).flatMap(block=>{
+   let start=block.index;return block[0].split(/(?<=[.!?])\s+/).map(s=>{const i=raw.indexOf(s,start);start=i+s.length;return {s,i};});
+ });
+ const single=clauses.map(({s,i})=>{
+  const vals=Object.fromEntries(Object.entries(CUE).map(([k,re])=>[k,extract(s,re,k)]));
+  let candidates=ROUTE.flatMap(re=>extract(s,re,'route'));
+  return {s,i,vals,candidates,access:vals.access.length>0};
+ });
+ let bound=[], cues=[], material=false, missingSpecific=false, weakUncertainty=false;
+ single.forEach((cl,j)=>{
+  const v=cl.vals, prev=single[j-1], linked=cl.access||(prev?.access&&v.reference.length>0);
+  const instruction=cl.access&&(v.ask.length||/\b(?:contact|form|portal|desk|coordinator|assistance)\s*:/i.test(cl.s))||linked&&v.ask.length>0;
+  const contactNotAccess=v.unrelated.length>0;
+  const credible=linked&&(v.withdrawn.length||v.missing.length||v.uncertain.length||v.deferred.length);
+  const precedingAccess=prev?.access && v.reference.length;
+  if(credible||precedingAccess&&(v.withdrawn.length||v.uncertain.length))material=true;
+  if(linked&&(v.missing.length||v.withdrawn.length))missingSpecific=true;
+  if(linked&&(v.uncertain.length||v.deferred.length))weakUncertainty=true;
+  if(instruction&&!contactNotAccess&&linked)bound.push(...cl.candidates.map(x=>({...x,start:x.start+cl.i,end:x.end+cl.i})));
+  if(linked)for(const x of Object.values(v).flat())cues.push({...x,start:x.start+cl.i,end:x.end+cl.i});
+ });
+ const exactRoutes=new Set(bound.map(h=>h.quote.toLowerCase()));
+ for(const cl of single){
+  const repeated=cl.candidates.some(x=>exactRoutes.has(x.quote.toLowerCase()));
+  if(repeated&&(cl.vals.withdrawn.length||cl.vals.uncertain.length||cl.vals.missing.length||cl.vals.unrelated.length)){
+   material=true;
+   for(const x of [...cl.vals.withdrawn,...cl.vals.uncertain,...cl.vals.missing,...cl.vals.unrelated])
+    cues.push({...x,start:x.start+cl.i,end:x.end+cl.i});
+  }
+ }
+ const withdrawalEvidence=[];
+ // A later explicit reference to an inbox can withdraw a grounded email route.
+ // Require a preceding accommodation-email instruction, not an unrelated venue closure.
+ for(let j=1;j<single.length;j++){
+  const cl=single[j], prior=single[j-1];
+  const bridge=/^\s*(?:(?:same[- ]day|organizer(?:'s)?|important)\s+)?(?:update|correction|clarification)\s*[:.!-]*\s*$/i.test(prior.s);
+  const anchor=bridge?single[j-2]:prior;
+  if(!anchor)continue;
+  const priorAccommodationEmail=bound.some(h=>h.start>=anchor.i&&h.end<=anchor.i+anchor.s.length&&/@/.test(h.quote));
+  if(!priorAccommodationEmail)continue;
+  const aliases=/\b(?:this|that|the (?:accommodation|accessibility|access requests?))\s+(?:e-?mail\s+)?inbox\b[^.;\r\n]{0,48}\b(?:has closed|is closed|is inactive|is no longer (?:available|monitored|accepting [a-z ]+)|was (?:closed|withdrawn)|has been (?:closed|withdrawn))\b/ig;
+  const withdrawn=extract(cl.s,aliases,'route withdrawal');
+  if(withdrawn.length){
+   material=true;
+   for(const x of withdrawn)withdrawalEvidence.push({...x,start:x.start+cl.i,end:x.end+cl.i});
+  }
+ }
+ const supported=bound.length>0&&!material;
+ const f=new Set(cues.map(h=>h.k));
+ if(bound.length)f.add('route');
+ if(missingSpecific)f.add('missing');
+ const score=Object.fromEntries(CLASSES.map(c=>[c,[...f].filter(k=>k!=='reference'&&k!=='unrelated').reduce((acc,k)=>acc+Math.log(((count[c][k]||0)+1)/(size[c]+2)),0)]));
+ let label='review';
+ if(supported&&score.listed>=score.missing-.25&&score.listed>=score.review-.35)label='listed';
+ else if(!bound.length&&missingSpecific&&!weakUncertainty&&score.missing>=score.listed&&score.missing>=score.review)label='missing';
+ else if(!bound.length&&missingSpecific&&score.missing-score.review>=.55)label='missing';
+ const all=cues.concat(bound,withdrawalEvidence).sort((a,b)=>a.start-b.start||b.end-a.end);
+ const hits=[];for(const h of all)if(!hits.length||hits[hits.length-1].end<=h.start)hits.push(h);
+ return {label,hits,routeCount:bound.length,material,mixed:material&&bound.length>0,scores:score,baseline:extract(raw,CUE.missing,'missing').length||extract(raw,CUE.withdrawn,'withdrawn').length?'missing':'review'};
+}
+
+function show(s){
+ const result=classify(s), ui=document.getElementById('status');
+ const copy={
+ listed:['Instructions appear in the notice.','Verify the request route and deadline with the organizer.'],
+ missing:['Instructions may be missing.','Ask the organizer for a request route and deadline before posting.'],
+ review:['Human review needed.',result.mixed||result.material?'Some wording suggests instructions are incomplete, conditional, or in conflict. Ask which instructions are current. The notice alone cannot settle this.':!result.routeCount?'The text does not clearly link an accommodation request to an email, web form, phone number, or named desk. Ask who handles requests and by when.':'A contact route appears in the notice, but the wording is unclear. Read it directly and verify it with the organizer.']
+ };
+ ui.textContent=copy[result.label][0];document.getElementById('next').textContent=copy[result.label][1];
+ const evidence=document.getElementById('evidence'),ex=document.getElementById('excerpt');
+ evidence.textContent=result.hits.length?'Highlights show exact cue and contact wording from this notice, not generated facts.':'No recognized phrase. Read the notice directly.';
+ ex.replaceChildren();let i=0;
+ for(const h of result.hits){
+  ex.append(document.createTextNode(s.slice(i,h.start)));
+  const mark=document.createElement('mark');mark.textContent=h.quote;ex.append(mark);i=h.end;
+ }
+ ex.append(document.createTextNode(s.slice(i)));document.getElementById('detail').hidden=false;
+}
+const notice=document.getElementById('notice');
+document.getElementById('notice-form').addEventListener('submit',e=>{e.preventDefault();const s=notice.value.trim();if(s)show(s);else{document.getElementById('status').textContent='Enter a fictional notice.';document.getElementById('detail').hidden=true}});
+for(const button of document.querySelectorAll('[data-example]'))button.addEventListener('click',()=>{notice.value=DEMOS[Number(button.dataset.example)];show(notice.value)});
+</script></body></html>
